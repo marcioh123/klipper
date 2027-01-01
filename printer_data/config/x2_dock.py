@@ -17,6 +17,10 @@ class X2Dock:
         # Registrar SEM inversão para exigir um primeiro nível alto real.
         self.free = False
         self.tripped = False
+        self.closed = config.getfloat("angulo_fechado", 0., minval=0., maxval=140.)
+        self.opened = config.getfloat("angulo_aberto", 95., minval=0., maxval=140.)
+        if not (0 <= self.closed < self.opened <= 140):
+            raise config.error("X2: confira os ângulos do servo")
         self.default_speed = config.getfloat("velocidade_busca", 3., minval=0.5, maxval=6.)
         self.drop_speed = config.getfloat("velocidade_devolucao", 3., minval=0.5, maxval=15.)
         self.drop_z = config.getfloat("z_devolucao", 4.5, minval=4.0, maxval=7.5)
@@ -55,7 +59,7 @@ class X2Dock:
 
     def limit_status(self, cmd):
         self.guard()
-        self.g.respond_info("X2 v5.0: PA0 LIVRE | monitor global por software ativo")
+        self.g.respond_info("X2 v5.1: PA0 LIVRE | monitor global por software ativo")
 
     def run(self, lines):
         for line in lines.splitlines():
@@ -144,20 +148,23 @@ class X2Dock:
                        "sinal instável no dock")
             self.last_confirm = (first-before, second-first, monotonic()-second)
 
+    def get_status(self, eventtime):
+        return {"angulo_fechado": self.closed, "angulo_aberto": self.opened}
+
     def dock(self, returning=False):
         # De XY=0,0 ou do centro, a aproximação dura mais de 1,3 s.
         feed = 7200
-        self.run("SET_SERVO SERVO=meu_servo ANGLE=95\nG1 X290.5 Y162.8 F%d" % feed)
+        self.run(f"SET_SERVO SERVO=meu_servo ANGLE={self.opened:g}\nG1 X290.5 Y162.8 F%d" % feed)
 
     def close(self):
         # Antes do home XY ainda não conhecemos a posição do carro.
-        self.run("SET_SERVO SERVO=meu_servo ANGLE=9.5\nG4 P300\nSET_SERVO SERVO=meu_servo WIDTH=0\nM400")
+        self.run(f"SET_SERVO SERVO=meu_servo ANGLE={self.closed:g}\nG4 P300\nSET_SERVO SERVO=meu_servo WIDTH=0\nM400")
 
     def center(self, returning=False):
         # Iniciar o recolhimento somente depois da saída por X250.
         # Até o centro são >=100 mm a 120 mm/s, mantendo o PWM por >=0,83 s.
         target = "X150 Y150 Z18" if returning else "X122.75 Y162.8"
-        self.run("SET_SERVO SERVO=meu_servo ANGLE=9.5\nG1 %s F7200\n"
+        self.run(f"SET_SERVO SERVO=meu_servo ANGLE={self.closed:g}\nG1 %s F7200\n"
                  "SET_SERVO SERVO=meu_servo WIDTH=0" % target)
         self.expect(returning)
 
